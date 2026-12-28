@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- Signed-in pages live under `src/routes/_authenticated/` and read/write data with the browser Lovable Cloud client through `queryOptions` in `src/lib/queries.ts`; access is enforced by row-level security (`has_role(uid, 'lead')`), so all team data is shared between leads.
+- KPI definitions and the Red/Amber/Green rule live only in `src/lib/kpi.ts` (tested in `src/test/kpi.test.ts`); pages never re-implement them.

@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1798420859742,
+      "tag": "0000_create_team_hub_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798420935286,
+      "tag": "0001_shared_team_lead_access",
+      "breakpoints": true
+    }
+  ]
+}
