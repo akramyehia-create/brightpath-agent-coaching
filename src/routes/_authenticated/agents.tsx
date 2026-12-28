@@ -124,13 +124,26 @@ function AgentsPage() {
                   <TableRow key={a.id} className="cursor-pointer" onClick={() => setOpenId(a.id)}>
                     <TableCell className="font-medium whitespace-nowrap">{a.name}</TableCell>
                     <TableCell>
-                      <a
-                        href={`mailto:${a.email}`}
-                        className="text-primary hover:underline"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        {a.email}
-                      </a>
+                      {a.email ? (
+                        <a
+                          href={`mailto:${a.email}`}
+                          className="text-primary hover:underline"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {a.email}
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          className="text-muted-foreground hover:text-primary hover:underline"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setForm({ ...a });
+                          }}
+                        >
+                          Add email
+                        </button>
+                      )}
                     </TableCell>
                     <TableCell className="text-muted-foreground">{a.job_title || "—"}</TableCell>
                     <TableCell className="tabular-nums">{done.length}</TableCell>
@@ -155,7 +168,7 @@ function AgentsPage() {
               <SheetHeader>
                 <SheetTitle>{selected.name}</SheetTitle>
                 <SheetDescription>
-                  {selected.email}
+                  {selected.email || "No email yet"}
                   {selected.job_title ? ` · ${selected.job_title}` : ""}
                 </SheetDescription>
               </SheetHeader>

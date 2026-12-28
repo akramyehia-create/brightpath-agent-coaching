@@ -43,7 +43,7 @@ export const Route = createFileRoute("/_authenticated/one-on-ones")({
 const emailSchema = z.string().trim().toLowerCase().email().max(255);
 
 function sendCopy(meeting: OneOnOne) {
-  const to = meeting.agents?.email ?? "the agent";
+  const to = meeting.agents?.email || "the agent";
   if (!EMAIL_READY) {
     toast.info("Email sending isn't switched on yet", {
       description: `Once your sender email address is set up, this button will email the summary to ${to}.`,
