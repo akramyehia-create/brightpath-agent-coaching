@@ -1,22 +1,25 @@
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Pencil, Target } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { ChevronLeft, ChevronRight, Pencil, RefreshCw, Target } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { agentsQuery, kpisQuery, targetsQuery } from "@/lib/queries";
+import { syncFromSheet } from "@/lib/sheet-sync.functions";
 import {
   METRICS,
+  compositeScore,
   formatDate,
   formatMetric,
+  formatPercent,
+  ragFromAttainment,
   ragStatus,
   resolveTargets,
   resolveWeek,
   shiftWeek,
-  worstStatus,
   type MetricKey,
-  type Rag,
   type Targets,
 } from "@/lib/kpi";
 import { pageHead } from "@/lib/head";
@@ -26,6 +29,7 @@ import { StatusPill } from "@/components/status-pill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -37,7 +41,7 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
-  validateSearch: z.object({ week: z.string().optional() }),
+  validateSearch: z.object({ week: z.string().optional(), tl: z.string().optional() }),
   loaderDeps: ({ search }) => ({ week: search.week }),
   loader: async ({ context, deps }) => {
     const week = resolveWeek(deps.week);
@@ -55,10 +59,13 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 });
 
 type Values = Record<MetricKey, string>;
-const emptyValues = (): Values => ({ csat: "", aht: "", fcr: "", qa: "", tickets: "", adherence: "" });
+const emptyValues = (): Values => ({ aht: "", qa: "", csat: "", tht: "" });
+const ALL = "all";
+const average = (nums: number[]) => (nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null);
 
 function DashboardPage() {
   const search = Route.useSearch();
+  const navigate = Route.useNavigate();
   const week = resolveWeek(search.week);
   const queryClient = useQueryClient();
   const { data: agents } = useSuspenseQuery(agentsQuery);
@@ -71,12 +78,34 @@ function DashboardPage() {
   const [targetsOpen, setTargetsOpen] = useState(false);
   const [targetValues, setTargetValues] = useState<Values>(emptyValues);
 
-  const rows = agents.map((agent) => {
-    const kpi = kpis.find((k) => k.agent_id === agent.id);
-    const statuses = METRICS.map((m) => ragStatus(kpi?.[m.key], targets[m.key], m.higherIsBetter));
-    return { agent, kpi, statuses, overall: worstStatus(statuses) };
+  const leaders = [...new Set(agents.map((a) => a.team_leader).filter(Boolean))].sort();
+  const leader = search.tl && leaders.includes(search.tl) ? search.tl : ALL;
+
+  const rows = agents
+    .filter((a) => leader === ALL || a.team_leader === leader)
+    .map((agent) => {
+      const kpi = kpis.find((k) => k.agent_id === agent.id);
+      const score = compositeScore(kpi, targets);
+      return { agent, kpi, score, overall: ragFromAttainment(score) };
+    });
+  const scored = rows.filter((r) => r.score !== null);
+  const teamScore = average(scored.map((r) => r.score as number));
+  const flagged = rows.filter((r) => r.overall === "red");
+
+  const sync = useServerFn(syncFromSheet);
+  const syncSheet = useMutation({
+    mutationFn: () => sync(),
+    onSuccess: async (result) => {
+      await queryClient.invalidateQueries();
+      const added = result.agentsAdded ? ` ${result.agentsAdded} new agents added.` : "";
+      const skipped = result.skipped ? ` ${result.skipped} rows skipped (agent not on the roster).` : "";
+      toast.success(`Synced ${result.kpiRows} KPI entries across ${result.weeks.length} week(s).${added}${skipped}`);
+      if (kpis.length === 0 && result.latestWeek && result.latestWeek !== week) {
+        void navigate({ to: ".", search: (prev) => ({ ...prev, week: result.latestWeek ?? undefined }) });
+      }
+    },
+    onError: (e) => toast.error(e.message),
   });
-  const count = (s: Rag) => rows.filter((r) => r.overall === s).length;
 
   const saveKpis = useMutation({
     mutationFn: async () => {
@@ -145,16 +174,20 @@ function DashboardPage() {
     <div>
       <PageHeader
         title="KPI & Weekly Dashboard"
-        description="Each agent's week against target. Green is on target, Amber is within 10%, Red is further off."
+        description="Score vs target per agent. Green is 100% or better, Amber is 95–100%, Red is below 95% and needs coaching."
       >
         <Button variant="outline" onClick={() => openTargets(targets)}>
           <Target className="size-4" /> Edit targets
+        </Button>
+        <Button onClick={() => syncSheet.mutate()} disabled={syncSheet.isPending}>
+          <RefreshCw className={syncSheet.isPending ? "size-4 animate-spin" : "size-4"} />
+          {syncSheet.isPending ? "Syncing…" : "Sync from Google Sheet"}
         </Button>
       </PageHeader>
 
       <div className="mb-6 flex flex-wrap items-center gap-2">
         <Button asChild variant="outline" size="icon" aria-label="Previous week">
-          <Link to="/dashboard" search={{ week: shiftWeek(week, -1) }}>
+          <Link to="/dashboard" search={(prev) => ({ ...prev, week: shiftWeek(week, -1) })}>
             <ChevronLeft className="size-4" />
           </Link>
         </Button>
@@ -162,92 +195,175 @@ function DashboardPage() {
           Week of {formatDate(week)}
         </div>
         <Button asChild variant="outline" size="icon" aria-label="Next week">
-          <Link to="/dashboard" search={{ week: shiftWeek(week, 1) }}>
+          <Link to="/dashboard" search={(prev) => ({ ...prev, week: shiftWeek(week, 1) })}>
             <ChevronRight className="size-4" />
           </Link>
         </Button>
         <Button asChild variant="ghost">
-          <Link to="/dashboard">This week</Link>
+          <Link to="/dashboard" search={leader === ALL ? {} : { tl: leader }}>
+            This week
+          </Link>
         </Button>
+        {leaders.length > 0 ? (
+          <div className="ml-auto">
+            <Select
+              value={leader}
+              onValueChange={(v) =>
+                void navigate({
+                  to: ".",
+                  search: (prev) => (v === ALL ? (prev.week ? { week: prev.week } : {}) : { ...prev, tl: v }),
+                })
+              }
+            >
+              <SelectTrigger className="w-52" aria-label="Team leader">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All team leaders</SelectItem>
+                {leaders.map((l) => (
+                  <SelectItem key={l} value={l}>
+                    {l}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
       </div>
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-3">
-        {(
-          [
-            ["green", "On target", "All entered KPIs are Green"],
-            ["amber", "Needs attention", "At least one KPI is Amber"],
-            ["red", "Off target", "At least one KPI is Red"],
-          ] as const
-        ).map(([status, title, hint]) => (
-          <div key={status} className="rounded-xl border bg-card p-5 shadow-card">
-            <StatusPill status={status}>{title}</StatusPill>
-            <p className="mt-3 text-3xl font-bold tabular-nums">{count(status)}</p>
-            <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
-          </div>
-        ))}
+      <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+        <div className="rounded-xl border bg-card p-4 shadow-card">
+          <p className="text-xs font-semibold text-muted-foreground">Score vs target</p>
+          <p className="mt-2 text-2xl font-bold tabular-nums">{formatPercent(teamScore)}</p>
+          <StatusPill status={ragFromAttainment(teamScore)} className="mt-2" />
+        </div>
+        {METRICS.map((m) => {
+          const avg = average(
+            rows.map((r) => r.kpi?.[m.key]).filter((v): v is number => v !== null && v !== undefined).map(Number),
+          );
+          return (
+            <div key={m.key} className="rounded-xl border bg-card p-4 shadow-card">
+              <p className="text-xs font-semibold text-muted-foreground">Avg {m.short}</p>
+              <p className="mt-2 text-2xl font-bold tabular-nums">{formatMetric(avg, m)}</p>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Target {m.higherIsBetter ? "≥" : "≤"} {formatMetric(targets[m.key], m)}
+              </p>
+            </div>
+          );
+        })}
+        <div className="rounded-xl border bg-card p-4 shadow-card">
+          <p className="text-xs font-semibold text-muted-foreground">Coaching flags</p>
+          <p className="mt-2 text-2xl font-bold tabular-nums">{flagged.length}</p>
+          <p className="mt-2 text-xs text-muted-foreground">Score below 95%</p>
+        </div>
       </div>
 
       {agents.length === 0 ? (
         <EmptyState
           title="No agents yet"
-          description="Add your agents in the Agent Directory, then enter their weekly KPIs here."
+          description="Sync from your Google Sheet or add agents in the Agent Directory."
         >
           <Button asChild>
             <Link to="/agents">Go to Agent Directory</Link>
           </Button>
         </EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-xl border bg-card shadow-card">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Agent</TableHead>
-                {METRICS.map((m) => (
-                  <TableHead key={m.key} title={m.label}>
-                    <div>{m.short}</div>
-                    <div className="text-xs font-normal text-muted-foreground">
-                      {m.higherIsBetter ? "≥" : "≤"} {formatMetric(targets[m.key], m)}
-                    </div>
-                  </TableHead>
-                ))}
-                <TableHead>Overall</TableHead>
-                <TableHead className="w-12" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map(({ agent, kpi, statuses, overall }) => (
-                <TableRow key={agent.id}>
-                  <TableCell className="font-medium whitespace-nowrap">{agent.name}</TableCell>
-                  {METRICS.map((m, i) => (
-                    <TableCell key={m.key}>
-                      <StatusPill status={statuses[i] ?? "none"}>{formatMetric(kpi?.[m.key], m)}</StatusPill>
-                    </TableCell>
+        <>
+          {scored.length === 0 ? (
+            <p className="mb-4 rounded-lg bg-accent px-4 py-3 text-sm text-accent-foreground">
+              No KPIs for this week yet. Sync from your Google Sheet, go back a week, or use the pencil to enter
+              numbers by hand.
+            </p>
+          ) : null}
+          <div className="overflow-x-auto rounded-xl border bg-card shadow-card">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Agent</TableHead>
+                  <TableHead>Team leader</TableHead>
+                  {METRICS.map((m) => (
+                    <TableHead key={m.key} title={m.label}>
+                      <div>{m.short}</div>
+                      <div className="text-xs font-normal text-muted-foreground">
+                        {m.higherIsBetter ? "≥" : "≤"} {formatMetric(targets[m.key], m)}
+                      </div>
+                    </TableHead>
                   ))}
-                  <TableCell>
-                    <StatusPill status={overall} />
-                  </TableCell>
-                  <TableCell>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Enter KPIs for ${agent.name}`}
-                      onClick={() => openEdit(agent)}
-                    >
-                      <Pencil className="size-4" />
-                    </Button>
-                  </TableCell>
+                  <TableHead>Score vs target</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="w-12" />
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+              </TableHeader>
+              <TableBody>
+                {rows.map(({ agent, kpi, score, overall }) => (
+                  <TableRow key={agent.id}>
+                    <TableCell className="font-medium whitespace-nowrap">{agent.name}</TableCell>
+                    <TableCell className="whitespace-nowrap text-muted-foreground">
+                      {agent.team_leader || "—"}
+                    </TableCell>
+                    {METRICS.map((m) => (
+                      <TableCell key={m.key}>
+                        <StatusPill status={ragStatus(kpi?.[m.key], targets[m.key], m.higherIsBetter)}>
+                          {formatMetric(kpi?.[m.key], m)}
+                        </StatusPill>
+                      </TableCell>
+                    ))}
+                    <TableCell className="font-semibold tabular-nums">{formatPercent(score)}</TableCell>
+                    <TableCell>
+                      <StatusPill status={overall} />
+                    </TableCell>
+                    <TableCell>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Enter KPIs for ${agent.name}`}
+                        onClick={() => openEdit(agent)}
+                      >
+                        <Pencil className="size-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+
+          {flagged.length > 0 ? (
+            <section className="mt-8">
+              <h2 className="text-lg font-bold">Coaching follow-up queue</h2>
+              <p className="text-sm text-muted-foreground">Agents scoring below 95% of target this week.</p>
+              <ul className="mt-3 divide-y rounded-xl border bg-card shadow-card">
+                {[...flagged]
+                  .sort((a, b) => (a.score ?? 0) - (b.score ?? 0))
+                  .map(({ agent, kpi, score }) => (
+                    <li key={agent.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold">{agent.name}</p>
+                        <p className="truncate text-sm text-muted-foreground">
+                          {kpi?.coaching_notes || agent.team_leader || "No coaching notes yet"}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <StatusPill status="red">{formatPercent(score)}</StatusPill>
+                        <Button asChild size="sm" variant="outline">
+                          <Link to="/one-on-ones">Schedule 1-on-1</Link>
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          ) : null}
+        </>
       )}
 
       <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{editing?.name}</DialogTitle>
-            <DialogDescription>KPIs for the week of {formatDate(week)}.</DialogDescription>
+            <DialogDescription>
+              KPIs for the week of {formatDate(week)}. The next sheet sync replaces these with the sheet's numbers.
+            </DialogDescription>
           </DialogHeader>
           <form
             onSubmit={(e) => {
@@ -259,8 +375,7 @@ function DashboardPage() {
               {METRICS.map((m) => (
                 <div key={m.key}>
                   <Label htmlFor={`kpi-${m.key}`}>
-                    {m.short}
-                    {m.unit ? ` (${m.unit})` : ""}
+                    {m.short} ({m.unit})
                   </Label>
                   <Input
                     id={`kpi-${m.key}`}
@@ -286,7 +401,9 @@ function DashboardPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>KPI targets</DialogTitle>
-            <DialogDescription>These targets apply to every agent and every week.</DialogDescription>
+            <DialogDescription>
+              These apply to every agent and week. A sheet sync resets them to the sheet's targets.
+            </DialogDescription>
           </DialogHeader>
           <form
             onSubmit={(e) => {
@@ -298,8 +415,7 @@ function DashboardPage() {
               {METRICS.map((m) => (
                 <div key={m.key}>
                   <Label htmlFor={`target-${m.key}`}>
-                    {m.short}
-                    {m.unit ? ` (${m.unit})` : ""} — {m.higherIsBetter ? "at least" : "at most"}
+                    {m.short} ({m.unit}) — {m.higherIsBetter ? "at least" : "at most"}
                   </Label>
                   <Input
                     id={`target-${m.key}`}

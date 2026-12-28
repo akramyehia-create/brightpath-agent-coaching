@@ -33,3 +33,4 @@ use the editor.
 
 - Signed-in pages live under `src/routes/_authenticated/` and read/write data with the browser Lovable Cloud client through `queryOptions` in `src/lib/queries.ts`; access is enforced by row-level security (`has_role(uid, 'lead')`), so all team data is shared between leads.
 - KPI definitions and the Red/Amber/Green rule live only in `src/lib/kpi.ts` (tested in `src/test/kpi.test.ts`); pages never re-implement them.
+- The Google Sheet is the source of truth for roster, targets and weekly KPIs: `syncFromSheet` (`src/lib/sheet-sync.functions.ts`, lead-only server function via the Google Sheets connector gateway) upserts them; parsing lives in `src/lib/sheet-parse.ts` so it stays unit-testable.

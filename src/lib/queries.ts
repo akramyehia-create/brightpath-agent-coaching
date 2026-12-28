@@ -6,7 +6,7 @@ export const agentsQuery = queryOptions({
   queryFn: async () => {
     const { data, error } = await supabase
       .from("agents")
-      .select("id, name, email, job_title")
+      .select("id, name, email, job_title, emp_id, team_leader")
       .order("name")
       .order("id");
     if (error) throw new Error(error.message);
@@ -30,7 +30,7 @@ export const kpisQuery = (from: string, to: string) =>
     queryFn: async () => {
       const { data, error } = await supabase
         .from("weekly_kpis")
-        .select("id, agent_id, week_start, csat, aht, fcr, qa, tickets, adherence")
+        .select("id, agent_id, week_start, aht, qa, csat, tht, coaching_notes")
         .gte("week_start", from)
         .lte("week_start", to)
         .order("week_start")

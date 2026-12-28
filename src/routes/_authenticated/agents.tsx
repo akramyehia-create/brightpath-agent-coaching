@@ -41,11 +41,24 @@ export const Route = createFileRoute("/_authenticated/agents")({
 
 const agentSchema = z.object({
   name: z.string().trim().min(1, "Enter the agent's name.").max(100),
-  email: z.string().trim().toLowerCase().email("Enter a valid email address.").max(255),
+  email: z.union([z.literal(""), z.string().trim().toLowerCase().email("Enter a valid email address.").max(255)]),
   job_title: z.string().trim().max(100),
+  emp_id: z
+    .string()
+    .trim()
+    .max(30)
+    .transform((v) => (v === "" ? null : v)),
+  team_leader: z.string().trim().max(100),
 });
 
-type FormState = { id: string | null; name: string; email: string; job_title: string };
+type FormState = {
+  id: string | null;
+  name: string;
+  email: string;
+  job_title: string;
+  emp_id: string | null;
+  team_leader: string;
+};
 
 function AgentsPage() {
   const queryClient = useQueryClient();
@@ -62,7 +75,7 @@ function AgentsPage() {
 
   const save = useMutation({
     mutationFn: async (f: FormState) => {
-      const parsed = agentSchema.safeParse(f);
+      const parsed = agentSchema.safeParse({ ...f, emp_id: f.emp_id ?? "" });
       if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Check the form.");
       const { error } = f.id
         ? await supabase.from("agents").update(parsed.data).eq("id", f.id)
@@ -97,7 +110,7 @@ function AgentsPage() {
   return (
     <div>
       <PageHeader title="Agent Directory" description="Everyone on your team, with their email and 1-on-1 history.">
-        <Button onClick={() => setForm({ id: null, name: "", email: "", job_title: "" })}>
+        <Button onClick={() => setForm({ id: null, name: "", email: "", job_title: "", emp_id: null, team_leader: "" })}>
           <Plus className="size-4" /> Add agent
         </Button>
       </PageHeader>
@@ -109,9 +122,10 @@ function AgentsPage() {
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead>Emp ID</TableHead>
                 <TableHead>Name</TableHead>
                 <TableHead>Email</TableHead>
-                <TableHead>Role</TableHead>
+                <TableHead>Team leader</TableHead>
                 <TableHead>1-on-1s</TableHead>
                 <TableHead>Last 1-on-1</TableHead>
                 <TableHead className="w-12" />
@@ -122,6 +136,7 @@ function AgentsPage() {
                 const done = historyFor(a.id).filter((m) => m.status === "completed");
                 return (
                   <TableRow key={a.id} className="cursor-pointer" onClick={() => setOpenId(a.id)}>
+                    <TableCell className="text-muted-foreground tabular-nums">{a.emp_id ?? "—"}</TableCell>
                     <TableCell className="font-medium whitespace-nowrap">{a.name}</TableCell>
                     <TableCell>
                       {a.email ? (
@@ -145,7 +160,7 @@ function AgentsPage() {
                         </button>
                       )}
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{a.job_title || "—"}</TableCell>
+                    <TableCell className="text-muted-foreground whitespace-nowrap">{a.team_leader || "—"}</TableCell>
                     <TableCell className="tabular-nums">{done.length}</TableCell>
                     <TableCell className="whitespace-nowrap">{formatDate(done[0]?.meeting_date)}</TableCell>
                     <TableCell>
@@ -169,7 +184,8 @@ function AgentsPage() {
                 <SheetTitle>{selected.name}</SheetTitle>
                 <SheetDescription>
                   {selected.email || "No email yet"}
-                  {selected.job_title ? ` · ${selected.job_title}` : ""}
+                  {selected.emp_id ? ` · ${selected.emp_id}` : ""}
+                  {selected.team_leader ? ` · Team leader: ${selected.team_leader}` : ""}
                 </SheetDescription>
               </SheetHeader>
               <div className="px-4 pb-6">
@@ -253,19 +269,29 @@ function AgentsPage() {
                   type="email"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  required
                   className="mt-1.5"
                 />
               </div>
-              <div>
-                <Label htmlFor="a-title">Role (optional)</Label>
-                <Input
-                  id="a-title"
-                  value={form.job_title}
-                  onChange={(e) => setForm({ ...form, job_title: e.target.value })}
-                  placeholder="Support agent"
-                  className="mt-1.5"
-                />
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="a-emp">Emp ID</Label>
+                  <Input
+                    id="a-emp"
+                    value={form.emp_id ?? ""}
+                    onChange={(e) => setForm({ ...form, emp_id: e.target.value })}
+                    placeholder="EG123"
+                    className="mt-1.5"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="a-tl">Team leader</Label>
+                  <Input
+                    id="a-tl"
+                    value={form.team_leader}
+                    onChange={(e) => setForm({ ...form, team_leader: e.target.value })}
+                    className="mt-1.5"
+                  />
+                </div>
               </div>
               <DialogFooter>
                 <Button type="submit" disabled={save.isPending}>

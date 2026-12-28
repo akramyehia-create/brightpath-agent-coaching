@@ -18,27 +18,33 @@ export type Database = {
         Row: {
           created_at: string
           email: string
+          emp_id: string | null
           id: string
           job_title: string
           name: string
           owner_id: string
+          team_leader: string
         }
         ComputedFields: never
         Insert: {
           created_at?: string
           email: string
+          emp_id?: string | null
           id?: string
           job_title?: string
           name: string
           owner_id?: string
+          team_leader?: string
         }
         Update: {
           created_at?: string
           email?: string
+          emp_id?: string | null
           id?: string
           job_title?: string
           name?: string
           owner_id?: string
+          team_leader?: string
         }
         Relationships: []
       }
@@ -237,12 +243,14 @@ export type Database = {
           adherence: number | null
           agent_id: string
           aht: number | null
+          coaching_notes: string
           created_at: string
           csat: number | null
           fcr: number | null
           id: string
           owner_id: string
           qa: number | null
+          tht: number | null
           tickets: number | null
           week_start: string
         }
@@ -251,12 +259,14 @@ export type Database = {
           adherence?: number | null
           agent_id: string
           aht?: number | null
+          coaching_notes?: string
           created_at?: string
           csat?: number | null
           fcr?: number | null
           id?: string
           owner_id?: string
           qa?: number | null
+          tht?: number | null
           tickets?: number | null
           week_start: string
         }
@@ -264,12 +274,14 @@ export type Database = {
           adherence?: number | null
           agent_id?: string
           aht?: number | null
+          coaching_notes?: string
           created_at?: string
           csat?: number | null
           fcr?: number | null
           id?: string
           owner_id?: string
           qa?: number | null
+          tht?: number | null
           tickets?: number | null
           week_start?: string
         }

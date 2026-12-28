@@ -15,6 +15,13 @@
       "when": 1798420935286,
       "tag": "0001_shared_team_lead_access",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798422491297,
+      "tag": "0002_sheet_kpi_model",
+      "breakpoints": true
     }
   ]
 }
