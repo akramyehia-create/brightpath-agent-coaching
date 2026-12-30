@@ -100,6 +100,7 @@ export type Database = {
           next_checkin: string | null
           owner_id: string
           sent_at: string | null
+          shared_at: string | null
           status: string
           strengths: string
         }
@@ -117,6 +118,7 @@ export type Database = {
           next_checkin?: string | null
           owner_id?: string
           sent_at?: string | null
+          shared_at?: string | null
           status?: string
           strengths?: string
         }
@@ -133,6 +135,7 @@ export type Database = {
           next_checkin?: string | null
           owner_id?: string
           sent_at?: string | null
+          shared_at?: string | null
           status?: string
           strengths?: string
         }
@@ -197,6 +200,7 @@ export type Database = {
           period_start: string
           review_type: string
           root_cause: string
+          team: string
         }
         ComputedFields: never
         Insert: {
@@ -207,6 +211,7 @@ export type Database = {
           period_start: string
           review_type: string
           root_cause?: string
+          team?: string
         }
         Update: {
           created_at?: string
@@ -216,8 +221,48 @@ export type Database = {
           period_start?: string
           review_type?: string
           root_cause?: string
+          team?: string
         }
         Relationships: []
+      }
+      user_profiles: {
+        Row: {
+          agent_id: string | null
+          approved_at: string | null
+          created_at: string
+          email: string
+          status: string
+          team: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          agent_id?: string | null
+          approved_at?: string | null
+          created_at?: string
+          email?: string
+          status?: string
+          team?: string
+          user_id: string
+        }
+        Update: {
+          agent_id?: string | null
+          approved_at?: string | null
+          created_at?: string
+          email?: string
+          status?: string
+          team?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_profiles_agent_id_fkey"
+            columns: ["agent_id"]
+            isOneToOne: false
+            referencedRelation: "agents"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       user_roles: {
         Row: {
@@ -300,6 +345,16 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      admin_update_user: {
+        Args: {
+          _agent_id: string
+          _role: Database["public"]["Enums"]["app_role"]
+          _status: string
+          _team: string
+          _user_id: string
+        }
+        Returns: undefined
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -307,6 +362,11 @@ export type Database = {
         }
         Returns: boolean
       }
+      is_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_superadmin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      manages_agent: { Args: { _agent_id: string }; Returns: boolean }
+      manages_team: { Args: { _team: string }; Returns: boolean }
+      my_agent_id: { Args: Record<PropertyKey, never>; Returns: string }
     }
     Enums: {
       app_role: "lead" | "superadmin" | "agent"
