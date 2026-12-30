@@ -1,30 +1,30 @@
 import { addDays, format, isValid, parseISO, startOfWeek } from "date-fns";
 
-export type MetricKey = "aht" | "qa" | "csat" | "tht";
+export type MetricKey = "aht" | "qa" | "csat" | "tickets";
 
 export interface Metric {
   key: MetricKey;
   label: string;
   short: string;
-  unit: "sec" | "%" | "/5" | "hrs";
+  unit: "sec" | "%" | "/day";
   higherIsBetter: boolean;
   defaultTarget: number;
   /** Share of the composite score. */
   weight: number;
 }
 
-// Mirrors the "Targets & Roster" tab of the KPI spreadsheet.
+// Mirrors the "Targets & Roster" tab of the HexClad Weekly KPI Tracker.
 export const METRICS: Metric[] = [
-  { key: "aht", label: "Average handle time", short: "AHT", unit: "sec", higherIsBetter: false, defaultTarget: 180, weight: 0.25 },
+  { key: "aht", label: "Average handle time", short: "AHT", unit: "sec", higherIsBetter: false, defaultTarget: 420, weight: 0.25 },
   { key: "qa", label: "QA score", short: "QA", unit: "%", higherIsBetter: true, defaultTarget: 90, weight: 0.25 },
-  { key: "csat", label: "Customer satisfaction", short: "CSAT", unit: "/5", higherIsBetter: true, defaultTarget: 4.6, weight: 0.25 },
-  { key: "tht", label: "Total handle time", short: "THT", unit: "hrs", higherIsBetter: false, defaultTarget: 1, weight: 0.25 },
+  { key: "csat", label: "Customer satisfaction", short: "CSAT", unit: "%", higherIsBetter: true, defaultTarget: 92, weight: 0.25 },
+  { key: "tickets", label: "AVG Message Sent", short: "Msgs/day", unit: "/day", higherIsBetter: true, defaultTarget: 40, weight: 0.25 },
 ];
 
 export type Rag = "green" | "amber" | "red" | "none";
 
-/** Attainment per KPI is capped at 120%. */
-export const ATTAINMENT_CAP = 1.2;
+/** Attainment per KPI is capped at 100% (Targets & Roster D10). */
+export const ATTAINMENT_CAP = 1.0;
 /** A score below 95% of target raises a coaching flag (Red). */
 export const COACHING_THRESHOLD = 0.95;
 
@@ -92,8 +92,7 @@ export function formatMetric(value: number | null | undefined, metric: Metric): 
   const n = Number(value);
   if (metric.unit === "sec") return `${Math.round(n)}s`;
   if (metric.unit === "%") return `${n.toFixed(1)}%`;
-  if (metric.unit === "/5") return n.toFixed(2);
-  return `${n.toFixed(2)}h`;
+  return n.toFixed(1);
 }
 
 /** Weeks start on Monday. Returns yyyy-MM-dd. */

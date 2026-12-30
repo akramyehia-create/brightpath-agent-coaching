@@ -30,7 +30,7 @@ export const kpisQuery = (from: string, to: string) =>
     queryFn: async () => {
       const { data, error } = await supabase
         .from("weekly_kpis")
-        .select("id, agent_id, week_start, aht, qa, csat, tht, coaching_notes")
+        .select("id, agent_id, week_start, aht, qa, csat, tickets, coaching_notes")
         .gte("week_start", from)
         .lte("week_start", to)
         .order("week_start")
@@ -39,6 +39,20 @@ export const kpisQuery = (from: string, to: string) =>
       return data;
     },
   });
+
+export const latestKpiWeekQuery = queryOptions({
+  queryKey: ["latest_kpi_week"],
+  queryFn: async () => {
+    const { data, error } = await supabase
+      .from("weekly_kpis")
+      .select("week_start")
+      .order("week_start", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return data?.week_start ?? null;
+  },
+});
 
 async function fetchReviews(type: "weekly" | "monthly") {
   const { data, error } = await supabase

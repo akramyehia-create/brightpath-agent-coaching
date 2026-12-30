@@ -13,7 +13,7 @@ export interface KpiRow {
   aht: number | null;
   qa: number | null;
   csat: number | null;
-  tht: number | null;
+  tickets: number | null;
   coaching_notes: string;
 }
 
@@ -57,12 +57,17 @@ export function parseRoster(rows: Cell[][]): RosterRow[] {
 
 /** Target block of the "Targets & Roster" tab. */
 export function parseTargets(rows: Cell[][]): { metric: string; target: number }[] {
-  const names: Record<string, string> = { aht: "aht", "qa score": "qa", csat: "csat", tht: "tht" };
+  const names: Record<string, string> = {
+    aht: "aht",
+    "qa score": "qa",
+    csat: "csat",
+    "avg message sent": "tickets",
+  };
   const out: { metric: string; target: number }[] = [];
   for (const r of rows) {
     const metric = names[text(r[0]).toLowerCase()];
     if (!metric || out.some((o) => o.metric === metric)) continue;
-    const target = toNumber(r[3], metric === "qa");
+    const target = toNumber(r[3], metric === "qa" || metric === "csat");
     if (target !== null && target > 0) out.push({ metric, target });
   }
   return out;
@@ -78,7 +83,7 @@ export function parseKpiRows(rows: Cell[][]): KpiRow[] {
   const iAht = kpi("aht");
   const iQa = kpi("qa");
   const iCsat = kpi("csat");
-  const iTht = kpi("tht");
+  const iMsgs = kpi("avg message sent");
   const iNotes = col((h) => h === "coaching notes");
   if (iWeek < 0 || iEmp < 0) return [];
   const out: KpiRow[] = [];
@@ -91,11 +96,11 @@ export function parseKpiRows(rows: Cell[][]): KpiRow[] {
       week_start,
       aht: iAht < 0 ? null : toNumber(r[iAht]),
       qa: iQa < 0 ? null : toNumber(r[iQa], true),
-      csat: iCsat < 0 ? null : toNumber(r[iCsat]),
-      tht: iTht < 0 ? null : toNumber(r[iTht]),
+      csat: iCsat < 0 ? null : toNumber(r[iCsat], true),
+      tickets: iMsgs < 0 ? null : toNumber(r[iMsgs]),
       coaching_notes: iNotes < 0 ? "" : text(r[iNotes]).slice(0, 2000),
     };
-    if (row.aht === null && row.qa === null && row.csat === null && row.tht === null) continue;
+    if (row.aht === null && row.qa === null && row.csat === null && row.tickets === null) continue;
     out.push(row);
   }
   return out;
