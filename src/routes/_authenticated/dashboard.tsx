@@ -6,7 +6,7 @@ import { ChevronLeft, ChevronRight, Pencil, RefreshCw, Target } from "lucide-rea
 import { toast } from "sonner";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
-import { agentsQuery, kpisQuery, targetsQuery } from "@/lib/queries";
+import { agentsQuery, canManageTeam, kpisQuery, targetsQuery } from "@/lib/queries";
 import { syncFromSheet } from "@/lib/sheet-sync.functions";
 import {
   METRICS,
@@ -64,6 +64,9 @@ const ALL = "all";
 const average = (nums: number[]) => (nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null);
 
 function DashboardPage() {
+  const { access } = Route.useRouteContext();
+  const isSuperadmin = access.role === "superadmin";
+  const isAgent = access.role === "agent";
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const week = resolveWeek(search.week);
@@ -173,16 +176,24 @@ function DashboardPage() {
   return (
     <div>
       <PageHeader
-        title="KPI & Weekly Dashboard"
-        description="Score vs target per agent. Green is 100% or better, Amber is 95–100%, Red is below 95% and needs coaching."
+        title={isAgent ? "My KPIs" : "KPI & Weekly Dashboard"}
+        description={
+          isAgent
+            ? "Your weekly KPIs against target. Green is 100% or better, Amber is 95–100%, Red is below 95%."
+            : "Score vs target per agent. Green is 100% or better, Amber is 95–100%, Red is below 95% and needs coaching."
+        }
       >
-        <Button variant="outline" onClick={() => openTargets(targets)}>
-          <Target className="size-4" /> Edit targets
-        </Button>
-        <Button onClick={() => syncSheet.mutate()} disabled={syncSheet.isPending}>
-          <RefreshCw className={syncSheet.isPending ? "size-4 animate-spin" : "size-4"} />
-          {syncSheet.isPending ? "Syncing…" : "Sync from Google Sheet"}
-        </Button>
+        {isSuperadmin ? (
+          <>
+            <Button variant="outline" onClick={() => openTargets(targets)}>
+              <Target className="size-4" /> Edit targets
+            </Button>
+            <Button onClick={() => syncSheet.mutate()} disabled={syncSheet.isPending}>
+              <RefreshCw className={syncSheet.isPending ? "size-4 animate-spin" : "size-4"} />
+              {syncSheet.isPending ? "Syncing…" : "Sync from Google Sheet"}
+            </Button>
+          </>
+        ) : null}
       </PageHeader>
 
       <div className="mb-6 flex flex-wrap items-center gap-2">
@@ -204,7 +215,7 @@ function DashboardPage() {
             This week
           </Link>
         </Button>
-        {leaders.length > 0 ? (
+        {!isAgent && leaders.length > 0 ? (
           <div className="ml-auto">
             <Select
               value={leader}
@@ -291,7 +302,7 @@ function DashboardPage() {
                   ))}
                   <TableHead>Score vs target</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="w-12" />
+                  {isSuperadmin ? <TableHead className="w-12" /> : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -312,16 +323,18 @@ function DashboardPage() {
                     <TableCell>
                       <StatusPill status={overall} />
                     </TableCell>
-                    <TableCell>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Enter KPIs for ${agent.name}`}
-                        onClick={() => openEdit(agent)}
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                    </TableCell>
+                    {isSuperadmin ? (
+                      <TableCell>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Enter KPIs for ${agent.name}`}
+                          onClick={() => openEdit(agent)}
+                        >
+                          <Pencil className="size-4" />
+                        </Button>
+                      </TableCell>
+                    ) : null}
                   </TableRow>
                 ))}
               </TableBody>
@@ -345,9 +358,11 @@ function DashboardPage() {
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
                         <StatusPill status="red">{formatPercent(score)}</StatusPill>
-                        <Button asChild size="sm" variant="outline">
-                          <Link to="/one-on-ones">Schedule 1-on-1</Link>
-                        </Button>
+                        {!isAgent && canManageTeam(access, agent.team_leader) ? (
+                          <Button asChild size="sm" variant="outline">
+                            <Link to="/one-on-ones">Schedule 1-on-1</Link>
+                          </Button>
+                        ) : null}
                       </div>
                     </li>
                   ))}

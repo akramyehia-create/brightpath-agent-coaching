@@ -5,14 +5,16 @@ import { CalendarPlus, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
-import { agentsQuery, oneOnOnesQuery, type OneOnOne } from "@/lib/queries";
+import { agentsQuery, canManageTeam, oneOnOnesQuery, type OneOnOne } from "@/lib/queries";
 import { formatDate, formatTime } from "@/lib/kpi";
 import { EMAIL_READY } from "@/lib/email-config";
 import { pageHead } from "@/lib/head";
 import { EmptyState, PageHeader } from "@/components/page-header";
+import { OneOnOneSummary } from "@/components/one-on-one-summary";
 import { RouteError, RouteNotFound } from "@/components/route-states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -52,6 +54,8 @@ function sendCopy(meeting: OneOnOne) {
 }
 
 function OneOnOnesPage() {
+  const { access } = Route.useRouteContext();
+  const isAgent = access.role === "agent";
   const queryClient = useQueryClient();
   const { data: agents } = useSuspenseQuery(agentsQuery);
   const { data: meetings } = useSuspenseQuery(oneOnOnesQuery);
@@ -60,7 +64,9 @@ function OneOnOnesPage() {
   const [email, setEmail] = useState("");
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
-  const [active, setActive] = useState<OneOnOne | null>(null);
+  const [active, setActive] = useState<{ meeting: OneOnOne; editable: boolean } | null>(null);
+
+  const manageableAgents = agents.filter((a) => canManageTeam(access, a.team_leader));
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: oneOnOnesQuery.queryKey });
@@ -69,12 +75,12 @@ function OneOnOnesPage() {
 
   const schedule = useMutation({
     mutationFn: async () => {
-      const agent = agents.find((a) => a.id === agentId);
-      if (!agent) throw new Error("Choose an agent.");
+      const agent = manageableAgents.find((a) => a.id === agentId);
+      if (!agent) throw new Error("Choose an agent you manage.");
       const parsedEmail = emailSchema.safeParse(email);
       if (!parsedEmail.success) throw new Error("Enter a valid email address for the agent.");
       if (!date || !time) throw new Error("Choose a date and time.");
-      if (parsedEmail.data !== agent.email) {
+      if (access.role === "superadmin" && parsedEmail.data !== agent.email) {
         const { error } = await supabase.from("agents").update({ email: parsedEmail.data }).eq("id", agent.id);
         if (error) throw new Error(error.message);
       }
@@ -111,6 +117,39 @@ function OneOnOnesPage() {
     .sort((a, b) => `${a.meeting_date}${a.meeting_time}`.localeCompare(`${b.meeting_date}${b.meeting_time}`));
   const completed = meetings.filter((m) => m.status === "completed");
 
+  if (isAgent) {
+    return (
+      <div>
+        <PageHeader
+          title="My 1-on-1 Summaries"
+          description="Shared coaching summaries from your 1-on-1 sessions."
+        />
+        {completed.length === 0 ? (
+          <EmptyState
+            title="No shared 1-on-1 summaries yet"
+            description="When your team lead shares a completed 1-on-1 summary with you, it will appear here."
+          />
+        ) : (
+          <ul className="space-y-4">
+            {completed.map((m) => (
+              <li key={m.id} className="rounded-xl border bg-card p-5 shadow-card">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold">
+                    {formatDate(m.meeting_date, "EEEE d MMMM yyyy")} at {formatTime(m.meeting_time)}
+                  </p>
+                  {m.next_checkin ? (
+                    <Badge variant="secondary">Next check-in {formatDate(m.next_checkin)}</Badge>
+                  ) : null}
+                </div>
+                <OneOnOneSummary meeting={m} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div>
       <PageHeader
@@ -122,13 +161,19 @@ function OneOnOnesPage() {
         <h2 className="flex items-center gap-2 text-lg font-bold">
           <CalendarPlus className="size-5 text-primary" /> Schedule a 1-on-1
         </h2>
-        {agents.length === 0 ? (
+        {manageableAgents.length === 0 ? (
           <p className="mt-3 text-sm text-muted-foreground">
-            Add your agents in the{" "}
-            <Link to="/agents" className="font-medium text-primary hover:underline">
-              Agent Directory
-            </Link>{" "}
-            first.
+            {agents.length === 0 ? (
+              <>
+                Add your agents in the{" "}
+                <Link to="/agents" className="font-medium text-primary hover:underline">
+                  Agent Directory
+                </Link>{" "}
+                first.
+              </>
+            ) : (
+              "No agents assigned to your team yet."
+            )}
           </p>
         ) : (
           <form
@@ -144,14 +189,14 @@ function OneOnOnesPage() {
                 value={agentId}
                 onValueChange={(id) => {
                   setAgentId(id);
-                  setEmail(agents.find((a) => a.id === id)?.email ?? "");
+                  setEmail(manageableAgents.find((a) => a.id === id)?.email ?? "");
                 }}
               >
                 <SelectTrigger id="agent" className="mt-1.5 w-full">
                   <SelectValue placeholder="Choose an agent" />
                 </SelectTrigger>
                 <SelectContent>
-                  {agents.map((a) => (
+                  {manageableAgents.map((a) => (
                     <SelectItem key={a.id} value={a.id}>
                       {a.name}
                     </SelectItem>
@@ -205,31 +250,40 @@ function OneOnOnesPage() {
         <EmptyState title="Nothing scheduled" description="Scheduled 1-on-1s appear here until you complete their coaching form." />
       ) : (
         <ul className="divide-y rounded-xl border bg-card shadow-card">
-          {upcoming.map((m) => (
-            <li key={m.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 sm:px-5">
-              <div className="min-w-0">
-                <p className="truncate font-semibold">{m.agents?.name ?? "Agent"}</p>
-                <p className="truncate text-sm text-muted-foreground">
-                  {formatDate(m.meeting_date, "EEE d MMM yyyy")} at {formatTime(m.meeting_time)} · {m.agents?.email}
-                </p>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                <Button size="sm" onClick={() => setActive(m)}>
-                  Fill coaching form
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Cancel 1-on-1"
-                  onClick={() => {
-                    if (window.confirm("Cancel this 1-on-1?")) remove.mutate(m.id);
-                  }}
-                >
-                  <Trash2 className="size-4" />
-                </Button>
-              </div>
-            </li>
-          ))}
+          {upcoming.map((m) => {
+            const editable = canManageTeam(access, m.agents?.team_leader ?? "");
+            return (
+              <li key={m.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 sm:px-5">
+                <div className="min-w-0">
+                  <p className="truncate font-semibold">{m.agents?.name ?? "Agent"}</p>
+                  <p className="truncate text-sm text-muted-foreground">
+                    {formatDate(m.meeting_date, "EEE d MMM yyyy")} at {formatTime(m.meeting_time)} · {m.agents?.email}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  {editable ? (
+                    <>
+                      <Button size="sm" onClick={() => setActive({ meeting: m, editable: true })}>
+                        Fill coaching form
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Cancel 1-on-1"
+                        onClick={() => {
+                          if (window.confirm("Cancel this 1-on-1?")) remove.mutate(m.id);
+                        }}
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </>
+                  ) : (
+                    <Badge variant="outline">Other team</Badge>
+                  )}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
 
@@ -238,30 +292,42 @@ function OneOnOnesPage() {
         <EmptyState title="No completed 1-on-1s yet" description="Saved coaching forms appear here and in each agent's history." />
       ) : (
         <ul className="divide-y rounded-xl border bg-card shadow-card">
-          {completed.map((m) => (
-            <li key={m.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 sm:px-5">
-              <div className="min-w-0">
-                <p className="truncate font-semibold">{m.agents?.name ?? "Agent"}</p>
-                <p className="truncate text-sm text-muted-foreground">
-                  {formatDate(m.meeting_date)} · Next check-in {formatDate(m.next_checkin)}
-                </p>
-              </div>
-              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-                {m.sent_at ? <Badge variant="secondary">Sent {formatDate(m.sent_at.slice(0, 10))}</Badge> : null}
-                <Button size="sm" variant="outline" onClick={() => setActive(m)}>
-                  View / edit
-                </Button>
-                <Button size="sm" onClick={() => sendCopy(m)}>
-                  <Send className="size-4" /> Send Copy to Agent
-                </Button>
-              </div>
-            </li>
-          ))}
+          {completed.map((m) => {
+            const editable = canManageTeam(access, m.agents?.team_leader ?? "");
+            return (
+              <li key={m.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 sm:px-5">
+                <div className="min-w-0">
+                  <p className="truncate font-semibold">{m.agents?.name ?? "Agent"}</p>
+                  <p className="truncate text-sm text-muted-foreground">
+                    {formatDate(m.meeting_date)} · Next check-in {formatDate(m.next_checkin)}
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                  {m.shared_at ? <Badge variant="secondary">Shared</Badge> : null}
+                  {m.sent_at ? <Badge variant="secondary">Sent {formatDate(m.sent_at.slice(0, 10))}</Badge> : null}
+                  <Button size="sm" variant="outline" onClick={() => setActive({ meeting: m, editable })}>
+                    {editable ? "View / edit" : "View"}
+                  </Button>
+                  {editable ? (
+                    <Button size="sm" onClick={() => sendCopy(m)}>
+                      <Send className="size-4" /> Send Copy to Agent
+                    </Button>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
 
       {active ? (
-        <CoachingDialog key={active.id} meeting={active} onClose={() => setActive(null)} onSaved={refresh} />
+        <CoachingDialog
+          key={active.meeting.id}
+          meeting={active.meeting}
+          editable={active.editable}
+          onClose={() => setActive(null)}
+          onSaved={refresh}
+        />
       ) : null}
     </div>
   );
@@ -269,10 +335,12 @@ function OneOnOnesPage() {
 
 function CoachingDialog({
   meeting,
+  editable,
   onClose,
   onSaved,
 }: {
   meeting: OneOnOne;
+  editable: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -283,6 +351,7 @@ function CoachingDialog({
     action_items: meeting.action_items,
     next_checkin: meeting.next_checkin ?? "",
   });
+  const [shareWithAgent, setShareWithAgent] = useState(Boolean(meeting.shared_at));
   const [saved, setSaved] = useState(meeting.status === "completed");
 
   const save = useMutation({
@@ -297,6 +366,7 @@ function CoachingDialog({
           next_checkin: form.next_checkin || null,
           status: "completed",
           completed_at: meeting.completed_at ?? new Date().toISOString(),
+          shared_at: shareWithAgent ? (meeting.shared_at ?? new Date().toISOString()) : null,
         })
         .eq("id", meeting.id);
       if (error) throw new Error(error.message);
@@ -340,6 +410,7 @@ function CoachingDialog({
                 id={`f-${key}`}
                 rows={3}
                 value={form[key]}
+                disabled={!editable}
                 onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
                 placeholder={hint}
                 className="mt-1.5"
@@ -351,25 +422,37 @@ function CoachingDialog({
             <Input
               id="f-next"
               type="date"
+              disabled={!editable}
               value={form.next_checkin}
               onChange={(e) => setForm((f) => ({ ...f, next_checkin: e.target.value }))}
               className="mt-1.5"
             />
           </div>
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!saved}
-              title={saved ? undefined : "Save the form first"}
-              onClick={() => sendCopy(meeting)}
-            >
-              <Send className="size-4" /> Send Copy to Agent
-            </Button>
-            <Button type="submit" disabled={save.isPending}>
-              Save to history
-            </Button>
-          </DialogFooter>
+          {editable ? (
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={shareWithAgent}
+                onCheckedChange={(v) => setShareWithAgent(Boolean(v))}
+              />
+              <span>Share summary with agent in the portal</span>
+            </label>
+          ) : null}
+          {editable ? (
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!saved}
+                title={saved ? undefined : "Save the form first"}
+                onClick={() => sendCopy(meeting)}
+              >
+                <Send className="size-4" /> Send Copy to Agent
+              </Button>
+              <Button type="submit" disabled={save.isPending}>
+                Save to history
+              </Button>
+            </DialogFooter>
+          ) : null}
         </form>
       </DialogContent>
     </Dialog>

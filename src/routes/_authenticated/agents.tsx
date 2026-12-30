@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { ChevronRight, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -27,6 +27,11 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 export const Route = createFileRoute("/_authenticated/agents")({
+  beforeLoad: ({ context }) => {
+    if (context.access.role === "agent") {
+      throw redirect({ to: "/dashboard" });
+    }
+  },
   loader: async ({ context }) => {
     await Promise.all([
       context.queryClient.ensureQueryData(agentsQuery),
@@ -61,6 +66,8 @@ type FormState = {
 };
 
 function AgentsPage() {
+  const { access } = Route.useRouteContext();
+  const isSuperadmin = access.role === "superadmin";
   const queryClient = useQueryClient();
   const { data: agents } = useSuspenseQuery(agentsQuery);
   const { data: meetings } = useSuspenseQuery(oneOnOnesQuery);
@@ -110,9 +117,11 @@ function AgentsPage() {
   return (
     <div>
       <PageHeader title="Agent Directory" description="Everyone on your team, with their email and 1-on-1 history.">
-        <Button onClick={() => setForm({ id: null, name: "", email: "", job_title: "", emp_id: null, team_leader: "" })}>
-          <Plus className="size-4" /> Add agent
-        </Button>
+        {isSuperadmin ? (
+          <Button onClick={() => setForm({ id: null, name: "", email: "", job_title: "", emp_id: null, team_leader: "" })}>
+            <Plus className="size-4" /> Add agent
+          </Button>
+        ) : null}
       </PageHeader>
 
       {agents.length === 0 ? (
@@ -147,7 +156,7 @@ function AgentsPage() {
                         >
                           {a.email}
                         </a>
-                      ) : (
+                      ) : isSuperadmin ? (
                         <button
                           type="button"
                           className="text-muted-foreground hover:text-primary hover:underline"
@@ -158,6 +167,8 @@ function AgentsPage() {
                         >
                           Add email
                         </button>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
                       )}
                     </TableCell>
                     <TableCell className="text-muted-foreground whitespace-nowrap">{a.team_leader || "—"}</TableCell>
@@ -189,25 +200,27 @@ function AgentsPage() {
                 </SheetDescription>
               </SheetHeader>
               <div className="px-4 pb-6">
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" onClick={() => setForm({ ...selected })}>
-                    Edit details
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          `Remove ${selected.name}? Their KPIs and 1-on-1 history will be deleted too.`,
+                {isSuperadmin ? (
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" onClick={() => setForm({ ...selected })}>
+                      Edit details
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Remove ${selected.name}? Their KPIs and 1-on-1 history will be deleted too.`,
+                          )
                         )
-                      )
-                        remove.mutate(selected.id);
-                    }}
-                  >
-                    Remove agent
-                  </Button>
-                </div>
+                          remove.mutate(selected.id);
+                      }}
+                    >
+                      Remove agent
+                    </Button>
+                  </div>
+                ) : null}
                 <h3 className="mt-6 text-sm font-semibold">1-on-1 history</h3>
                 {selectedHistory.length === 0 ? (
                   <p className="mt-2 text-sm text-muted-foreground">No 1-on-1s yet.</p>

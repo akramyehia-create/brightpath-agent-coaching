@@ -1,9 +1,8 @@
-import { useState } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { BarChart3, CalendarClock, ClipboardList, LogOut, ShieldCheck, Users } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { AccessDialog } from "@/components/access-dialog";
+import type { AccessContext } from "@/lib/queries";
 import {
   Sidebar,
   SidebarContent,
@@ -17,18 +16,32 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 
-const items = [
-  { title: "KPI & Weekly Dashboard", url: "/dashboard", icon: BarChart3 },
-  { title: "WBR & MBR Reviews", url: "/reviews", icon: ClipboardList },
-  { title: "1-on-1 Scheduler & Coaching", url: "/one-on-ones", icon: CalendarClock },
-  { title: "Agent Directory", url: "/agents", icon: Users },
-] as const;
+const ROLE_LABELS: Record<NonNullable<AccessContext["role"]>, string> = {
+  superadmin: "Superadmin",
+  lead: "Team Lead",
+  agent: "Agent",
+};
 
-export function AppSidebar({ email }: { email: string }) {
+export function AppSidebar({ email, access }: { email: string; access: AccessContext }) {
   const currentPath = useRouterState({ select: (s) => s.location.pathname });
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [accessOpen, setAccessOpen] = useState(false);
+
+  const items =
+    access.role === "agent"
+      ? [
+          { title: "My KPIs", url: "/dashboard", icon: BarChart3 },
+          { title: "My 1-on-1s", url: "/one-on-ones", icon: CalendarClock },
+        ]
+      : [
+          { title: "KPI & Weekly Dashboard", url: "/dashboard", icon: BarChart3 },
+          { title: "WBR & MBR Reviews", url: "/reviews", icon: ClipboardList },
+          { title: "1-on-1 Scheduler & Coaching", url: "/one-on-ones", icon: CalendarClock },
+          { title: "Agent Directory", url: "/agents", icon: Users },
+          ...(access.role === "superadmin"
+            ? [{ title: "User Management", url: "/users", icon: ShieldCheck }]
+            : []),
+        ];
 
   async function handleSignOut() {
     await queryClient.cancelQueries();
@@ -44,7 +57,10 @@ export function AppSidebar({ email }: { email: string }) {
           <img src="/favicon.svg" alt="" className="size-8 shrink-0 rounded-lg" />
           <div className="min-w-0 group-data-[collapsible=icon]:hidden">
             <p className="truncate text-sm font-bold text-sidebar-foreground">Team Hub</p>
-            <p className="truncate text-xs text-sidebar-foreground/60">Support team lead</p>
+            <p className="truncate text-xs text-sidebar-foreground/60">
+              {access.role ? ROLE_LABELS[access.role] : "Pending"}
+              {access.role === "lead" && access.team ? ` · ${access.team}` : ""}
+            </p>
           </div>
         </div>
       </SidebarHeader>
@@ -73,12 +89,6 @@ export function AppSidebar({ email }: { email: string }) {
         </p>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton tooltip="Team lead access" onClick={() => setAccessOpen(true)}>
-              <ShieldCheck />
-              <span>Team lead access</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
             <SidebarMenuButton tooltip="Sign out" onClick={() => void handleSignOut()}>
               <LogOut />
               <span>Sign out</span>
@@ -86,7 +96,6 @@ export function AppSidebar({ email }: { email: string }) {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
-      <AccessDialog open={accessOpen} onOpenChange={setAccessOpen} />
     </Sidebar>
   );
 }

@@ -45,7 +45,10 @@ function AuthPage() {
         });
         if (error) throw error;
         if (data.session) void navigate({ to: "/dashboard", replace: true });
-        else setNotice("Check your inbox and click the confirmation link, then sign in here.");
+        else {
+          toast.success("Account created. Sign in to check your approval status.");
+          setMode("signin");
+        }
       } else {
         const { error } = await supabase.auth.resetPasswordForEmail(email, {
           redirectTo: `${window.location.origin}/reset-password`,
@@ -74,7 +77,7 @@ function AuthPage() {
           <h1 className="text-lg font-bold">{title}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {mode === "signup"
-              ? "For team leads. Use the email address you were invited with."
+              ? "New accounts start as Pending until a Superadmin approves them."
               : mode === "forgot"
                 ? "We'll email you a link to choose a new password."
                 : "KPIs, reviews and coaching for your support team."}
